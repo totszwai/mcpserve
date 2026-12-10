@@ -44,6 +44,7 @@ impl ServerHandler for Gateway {
                 .enable_tool_list_changed()
                 .enable_prompts()
                 .enable_prompts_list_changed()
+                .enable_logging()
                 .build(),
         )
         .with_server_info(Implementation::new("mcpserve", env!("CARGO_PKG_VERSION")))
@@ -92,10 +93,16 @@ impl ServerHandler for Gateway {
     // Session-based clients (protocol < 2026-07-28): push list_changed on the session's stream.
     async fn on_initialized(&self, ctx: NotificationContext<RoleServer>) {
         let mut rx = self.0.subscribe();
+        let mut logs = self.0.subscribe_logs();
         tokio::spawn(async move {
             // shortcut: the task lives until the next change after the client leaves, fine for a handful of clients.
-            while rx.recv().await.is_ok() {
-                if !notify(&ctx.peer).await {
+            loop {
+                let sent = tokio::select! {
+                    r = rx.recv() => r.is_err() || !notify(&ctx.peer).await,
+                    // A lagged log receiver just misses some messages; only a closed one ends the task.
+                    Ok(log) = logs.recv() => ctx.peer.notify_logging_message(log).await.is_err(),
+                };
+                if sent {
                     break;
                 }
             }

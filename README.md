@@ -6,7 +6,7 @@ One MCP endpoint for all your MCP servers. mcpserve reads a `config.toml`, start
 http://127.0.0.1:39017/mcp
 ```
 
-Tools and prompts are renamed `<name>__<tool>` (for example `music__generate_song`) and routed back to the server they came from. Agents discover them the standard way: `initialize`, then `tools/list` / `prompts/list`. When a server is turned on or off, connected clients get `notifications/tools/list_changed`.
+Tools and prompts are renamed `<name>__<tool>` (for example `music__generate_song`) and routed back to the server they came from. Agents discover them the standard way: `initialize`, then `tools/list` / `prompts/list`. When a server is turned on or off, connected clients get `notifications/tools/list_changed`. Log messages (`notifications/message`) a server sends on its own, such as "job finished", are forwarded to session-based clients with the logger name prefixed by the server's name.
 
 ## Run
 

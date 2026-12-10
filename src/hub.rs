@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use axum::http::{HeaderName, HeaderValue};
 use rmcp::{
     ClientHandler, RoleClient, ServiceExt,
-    model::{Prompt, Tool},
+    model::{LoggingMessageNotificationParam, Prompt, Tool},
     service::{NotificationContext, Peer, RunningService},
     transport::{
         StreamableHttpClientTransport, TokioChildProcess,
@@ -38,16 +38,32 @@ pub struct McpInfo {
     pub status: Status,
 }
 
-/// Forwards a child's own tools/prompts list_changed to our clients.
+/// Forwards a child's own tools/prompts list_changed and log messages (e.g. "job finished") to our clients.
 #[derive(Clone)]
-struct ChildHandler(broadcast::Sender<()>);
+struct ChildHandler {
+    name: String,
+    changed: broadcast::Sender<()>,
+    logs: broadcast::Sender<LoggingMessageNotificationParam>,
+}
 
 impl ClientHandler for ChildHandler {
     async fn on_tool_list_changed(&self, _: NotificationContext<RoleClient>) {
-        let _ = self.0.send(());
+        let _ = self.changed.send(());
     }
     async fn on_prompt_list_changed(&self, _: NotificationContext<RoleClient>) {
-        let _ = self.0.send(());
+        let _ = self.changed.send(());
+    }
+    async fn on_logging_message(
+        &self,
+        mut params: LoggingMessageNotificationParam,
+        _: NotificationContext<RoleClient>,
+    ) {
+        // Name the child like its tools are named, so clients can tell the sources apart.
+        params.logger = Some(match params.logger {
+            Some(l) if l != self.name => format!("{}/{l}", self.name),
+            _ => self.name.clone(),
+        });
+        let _ = self.logs.send(params);
     }
 }
 
@@ -66,6 +82,7 @@ struct Inner {
     // Serializes set_enabled/reload so slow child starts never hold the state lock.
     ops: Mutex<()>,
     changed: broadcast::Sender<()>,
+    logs: broadcast::Sender<LoggingMessageNotificationParam>,
 }
 
 /// Cheap-to-clone handle to the running gateway core.
@@ -91,6 +108,7 @@ impl Hub {
             }),
             ops: Mutex::default(),
             changed: broadcast::channel(16).0,
+            logs: broadcast::channel(64).0,
         })))
     }
 
@@ -105,6 +123,11 @@ impl Hub {
     /// Fires whenever the set of tools/prompts may have changed.
     pub fn subscribe(&self) -> broadcast::Receiver<()> {
         self.0.changed.subscribe()
+    }
+
+    /// Fires for every log message a child sends (its logger name is prefixed with the child's name).
+    pub fn subscribe_logs(&self) -> broadcast::Receiver<LoggingMessageNotificationParam> {
+        self.0.logs.subscribe()
     }
 
     pub async fn list(&self) -> Vec<McpInfo> {
@@ -195,7 +218,14 @@ impl Hub {
         let started = futures::future::join_all(start.iter().map(|m| async move {
             let r = tokio::time::timeout(
                 START_TIMEOUT,
-                connect(m, ChildHandler(self.0.changed.clone())),
+                connect(
+                    m,
+                    ChildHandler {
+                        name: m.name.clone(),
+                        changed: self.0.changed.clone(),
+                        logs: self.0.logs.clone(),
+                    },
+                ),
             )
             .await;
             (
