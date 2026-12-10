@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bubble;
+mod logs;
 mod settings;
 mod tray;
 
@@ -9,16 +10,14 @@ use tauri::Manager;
 use tokio_util::sync::CancellationToken;
 
 fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
-        )
-        .init();
     let path = std::env::args()
         .skip_while(|a| a != "--config")
         .nth(1)
         .map(Into::into)
         .unwrap_or_else(mcpserve::config::default_path);
+    // Capture logs (memory + mcpserve.log next to config.toml) before anything else logs.
+    let logs = logs::Logs::default();
+    logs.init(&path.with_file_name("mcpserve.log"));
     // A broken config.toml is fatal here too: there's nothing to show without it.
     let hub = mcpserve::Hub::open(path).expect("loading config.toml");
     let ct = CancellationToken::new();
@@ -35,7 +34,8 @@ fn main() {
         .on_window_event(bubble::on_window_event)
         .setup(move |app| {
             bubble::restore(&app.get_webview_window("bubble").expect("bubble window"))?;
-            let settings_url = tauri::async_runtime::block_on(settings::start(hub.clone()))?;
+            let settings_url =
+                tauri::async_runtime::block_on(settings::start(hub.clone(), logs.clone()))?;
             tray::build(app, settings_url)?;
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = hub.reload().await {
