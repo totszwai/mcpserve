@@ -14,6 +14,7 @@ const TEMPLATE: &str = r#"# mcpserve config. See https://github.com/totszwai/mcp
 [server]
 bind = "127.0.0.1:39017"
 # token = "long-random-secret"   # required when bind is not a loopback address
+# allowed_hosts = ["my-pc.lan"]  # extra Host names accepted (loopback and *.ts.net always are)
 
 # [[mcp]]
 # name = "music"
@@ -37,6 +38,9 @@ pub struct ServerConfig {
     #[serde(default = "default_bind")]
     pub bind: String,
     pub token: Option<String>,
+    /// Extra Host header names accepted on a loopback bind (loopback and *.ts.net always are).
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -44,6 +48,7 @@ impl Default for ServerConfig {
         Self {
             bind: default_bind(),
             token: None,
+            allowed_hosts: Vec::new(),
         }
     }
 }

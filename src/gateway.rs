@@ -134,14 +134,36 @@ pub async fn serve(
 ) -> Result<()> {
     let config = hub.config().await;
     let addr = config.bind_addr()?; // re-checks the token rule
-    let mut http = StreamableHttpServerConfig::default().with_cancellation_token(ct.child_token());
-    if !addr.ip().is_loopback() {
-        // Reached by LAN/tailnet names we can't list; the bearer token guards it instead.
-        http = http.disable_allowed_hosts();
-    }
+    // rmcp's Host check only does exact matches, so it is off and ours (below) replaces it.
+    let http = StreamableHttpServerConfig::default()
+        .with_cancellation_token(ct.child_token())
+        .disable_allowed_hosts();
     let service: StreamableHttpService<Gateway, LocalSessionManager> =
         StreamableHttpService::new(move || Ok(Gateway(hub.clone())), Default::default(), http);
     let mut router = axum::Router::new().route_service("/mcp", service);
+    if addr.ip().is_loopback() {
+        let extra = config.server.allowed_hosts;
+        router = router.layer(axum::middleware::from_fn(
+            move |req: Request, next: Next| {
+                let host = req
+                    .headers()
+                    .get(axum::http::header::HOST)
+                    .and_then(|h| h.to_str().ok())
+                    .or_else(|| req.uri().authority().map(|a| a.as_str()));
+                let ok = host.is_some_and(|h| host_allowed(h, &extra));
+                async move {
+                    if ok {
+                        next.run(req).await
+                    } else {
+                        Response::builder()
+                            .status(StatusCode::FORBIDDEN)
+                            .body("Forbidden: Host header is not allowed".into())
+                            .unwrap()
+                    }
+                }
+            },
+        ));
+    }
     if let Some(token) = config.server.token.filter(|t| !t.is_empty()) {
         let expected = format!("Bearer {token}");
         router = router.layer(axum::middleware::from_fn(
@@ -168,4 +190,51 @@ pub async fn serve(
         .with_graceful_shutdown(async move { ct.cancelled_owned().await })
         .await?;
     Ok(())
+}
+
+/// DNS-rebinding guard for loopback binds: loopback hosts, *.ts.net, and the configured extras.
+fn host_allowed(host: &str, extra: &[String]) -> bool {
+    let Some(name) = host_name(host) else {
+        return false;
+    };
+    name == "localhost"
+        || name == "127.0.0.1"
+        || name == "::1"
+        // *.ts.net names only resolve to tailnet devices, so a web page can't rebind them to us.
+        || name.ends_with(".ts.net")
+        || extra.iter().filter_map(|e| host_name(e)).any(|e| e == name)
+}
+
+/// Lowercased host part of "host", "host:port" or "[ipv6]:port".
+fn host_name(authority: &str) -> Option<String> {
+    let authority = authority.trim();
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split(']').next()?
+    } else {
+        authority.split(':').next()?
+    };
+    (!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::host_allowed;
+
+    #[test]
+    fn host_matching() {
+        let extra = vec!["my-pc.lan:8080".to_string()];
+        for h in [
+            "localhost:39017",
+            "127.0.0.1",
+            "[::1]:39017",
+            "My-PC.Example.TS.net",
+            "my-pc.example.ts.net:443",
+            "MY-PC.LAN",
+        ] {
+            assert!(host_allowed(h, &extra), "{h}");
+        }
+        for h in ["evil.com", "ts.net", "my-pc.example.ts.net.evil.com", ""] {
+            assert!(!host_allowed(h, &extra), "{h}");
+        }
+    }
 }
