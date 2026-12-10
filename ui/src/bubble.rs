@@ -39,7 +39,11 @@ pub fn set_expanded(
         let home = PhysicalPosition::new(current.x - shift.x, current.y - shift.y);
         let scale = window.scale_factor()?;
         let size = PhysicalSize::new((width * scale) as u32, (height * scale) as u32);
-        let target = if expanded { clamp(&window, home, size)? } else { home };
+        let target = if expanded {
+            clamp(&window, home, size)?
+        } else {
+            home
+        };
         *shift = PhysicalPosition::new(target.x - home.x, target.y - home.y);
         if target != current {
             window.set_position(target)?;
@@ -64,10 +68,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             return;
         };
         let home = (pos.x - shift.x, pos.y - shift.y);
-        let _ = std::fs::write(
-            position_file(window),
-            serde_json::to_string(&home).unwrap(),
-        );
+        let _ = std::fs::write(position_file(window), serde_json::to_string(&home).unwrap());
     }
 }
 

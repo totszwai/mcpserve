@@ -24,6 +24,7 @@ The default config is `%APPDATA%\mcpserve\config.toml` on Windows, `~/.config/mc
 [server]
 bind = "127.0.0.1:39017"      # default
 # token = "long-random-secret"  # required if bind is not a loopback address
+# allowed_hosts = ["my-pc.lan"]  # extra Host names accepted (loopback and *.ts.net always are)
 
 # Songs with YuE2: https://github.com/totszwai/mcp-music-synth
 [[mcp]]
@@ -97,7 +98,7 @@ Linux builds need the WebKitGTK dev packages (`libwebkit2gtk-4.1-dev libsoup-3.0
 ## Security
 
 - **Anyone who can reach the endpoint can run every tool**, and editing `config.toml` means running any program as you. Treat both like a shell.
-- It binds to `127.0.0.1` by default, and loopback requests with a foreign `Host` header are rejected (blocks DNS rebinding from web pages).
+- It binds to `127.0.0.1` by default, and loopback requests whose `Host` header is not `localhost`, `127.0.0.1`, `::1`, a `*.ts.net` name (e.g. `my-pc.example.ts.net`, as sent by Tailscale Serve) or listed in `[server] allowed_hosts` are rejected with 403 (blocks DNS rebinding from web pages).
 - To expose it (LAN, Tailscale), set `bind` to that address and a long random `token`; mcpserve refuses to start a non-loopback bind without one. Traffic is plain HTTP, so prefer a private network like Tailscale over the open internet.
 - Keep the config file private: it holds the token and any secrets in `env`/`headers`.
 
