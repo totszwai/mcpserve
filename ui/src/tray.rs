@@ -1,4 +1,4 @@
-//! Tray icon: Settings, Show/Hide bubble, Quit.
+//! Tray icon: Settings, Toggle bubble, Quit.
 use tauri::{
     App, Manager,
     menu::{Menu, MenuItem},
@@ -11,7 +11,7 @@ pub fn build(app: &App, settings_url: String) -> tauri::Result<()> {
         app,
         &[
             &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
-            &MenuItem::with_id(app, "bubble", "Show/Hide bubble", true, None::<&str>)?,
+            &MenuItem::with_id(app, "bubble", "Toggle bubble", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
     )?;

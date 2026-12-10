@@ -6,7 +6,7 @@
 <style>
   html, body { margin: 0; background: transparent; overflow: hidden; font: 13px system-ui, sans-serif; color: #f8fafc; user-select: none; }
   #wrap { display: inline-block; padding: 4px; }
-  #bubble { width: 48px; height: 48px; border-radius: 50%; background: rgba(37, 99, 235, .75); display: grid; place-items: center; font-weight: 700; font-size: 11px; cursor: grab; }
+  #bubble { width: 48px; height: 48px; border-radius: 50%; background: rgba(37, 99, 235, .25); display: grid; place-items: center; font-weight: 700; font-size: 11px; cursor: grab; }
   #panel { display: none; width: 260px; margin-top: 4px; padding: 6px; border-radius: 10px; background: rgba(15, 23, 42, .85); }
   body.open #panel { display: block; }
   .row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
@@ -61,6 +61,7 @@ document.body.addEventListener("mouseleave", async () => {
   open = false; clearInterval(timer); document.body.classList.remove("open");
   await fit();
 });
-<\/script>
+
+</script>
 </body>
 </html>
