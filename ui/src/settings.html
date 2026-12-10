@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mcpserve settings</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 2rem auto; max-width: 900px; padding: 0 1rem; }
+  textarea { width: 100%; height: 60vh; font: 13px ui-monospace, Consolas, monospace; box-sizing: border-box; }
+  #msg { white-space: pre-wrap; margin-top: .5rem; }
+  .err { color: #b91c1c; }
+</style>
+</head>
+<body>
+<h1>mcpserve settings</h1>
+<p>Edit <code>config.toml</code>. Save checks it before writing, then restarts only the MCPs that changed.</p>
+<label for="cfg" hidden>config.toml</label>
+<textarea id="cfg" spellcheck="false"></textarea>
+<p>
+  <button id="save">Save</button>
+  <button id="reload">Reload from disk</button>
+</p>
+<div id="msg" role="status"></div>
+<script>
+const q = location.search, cfg = document.getElementById("cfg"), msg = document.getElementById("msg");
+function show(text, ok) { msg.textContent = text; msg.className = ok ? "" : "err"; }
+async function load() {
+  const r = await fetch("/config" + q);
+  if (r.ok) cfg.value = await r.text(); else show(await r.text(), false);
+}
+document.getElementById("save").onclick = async () => {
+  const r = await fetch("/config" + q, { method: "POST", body: cfg.value });
+  show(await r.text(), r.ok);
+};
+document.getElementById("reload").onclick = async () => {
+  await load();
+  const r = await fetch("/reload" + q, { method: "POST" });
+  show(r.ok ? "Reloaded from disk." : await r.text(), r.ok);
+};
+load();
+<\/script>
+</body>
+</html>

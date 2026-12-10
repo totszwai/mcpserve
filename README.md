@@ -80,6 +80,20 @@ let listener = tokio::net::TcpListener::bind(hub.config().await.bind_addr()?).aw
 mcpserve::serve(hub, listener, cancellation_token).await?;
 ```
 
+## Desktop app (tray + bubble)
+
+`ui/` is a Tauri v2 app that runs the same gateway in-process and adds:
+
+- **Tray icon** with Settings, Show/Hide bubble and Quit.
+- **Bubble**: a small semi-transparent, always-on-top circle you can drag anywhere. Hover it to list your MCPs with their status (running, stopped, error) and a switch each. The window only grows while expanded, so it doesn't block clicks on the desktop. Its position is saved next to `config.toml` (`bubble.json`) and kept on a connected monitor.
+- **Settings** opens `config.toml` in your browser: a plain editor that checks the file before saving and then applies it. The page is served on `127.0.0.1` only, behind a random token that changes every launch.
+
+```bash
+cargo run -p mcpserve-ui --release      # or add: -- --config path/to/config.toml
+```
+
+Linux builds need the WebKitGTK dev packages (`libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev`). Windows needs WebView2, which ships with Windows 10/11.
+
 ## Security
 
 - **Anyone who can reach the endpoint can run every tool**, and editing `config.toml` means running any program as you. Treat both like a shell.

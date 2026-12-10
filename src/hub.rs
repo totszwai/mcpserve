@@ -75,15 +75,23 @@ pub struct Hub(Arc<Inner>);
 impl Hub {
     /// Load config.toml (creating a template if missing) and start every enabled MCP.
     pub async fn start(path: PathBuf) -> Result<Self> {
+        let hub = Self::open(path)?;
+        hub.reload().await?;
+        Ok(hub)
+    }
+
+    /// Load config.toml without starting anything; call reload() to start the enabled MCPs.
+    pub fn open(path: PathBuf) -> Result<Self> {
         let config = Config::load_or_init(&path)?;
-        let hub = Hub(Arc::new(Inner {
+        Ok(Hub(Arc::new(Inner {
             path,
-            state: Mutex::default(),
+            state: Mutex::new(State {
+                config,
+                ..Default::default()
+            }),
             ops: Mutex::default(),
             changed: broadcast::channel(16).0,
-        }));
-        hub.apply(config).await;
-        Ok(hub)
+        })))
     }
 
     pub fn config_path(&self) -> &std::path::Path {
