@@ -1,3 +1,100 @@
 # mcpserve
 
-One MCP endpoint for all your MCP servers.
+One MCP endpoint for all your MCP servers. mcpserve reads a `config.toml`, starts each MCP server listed there (local stdio programs or remote Streamable HTTP servers), and serves all of their tools and prompts on a single Streamable HTTP endpoint:
+
+```
+http://127.0.0.1:39017/mcp
+```
+
+Tools and prompts are renamed `<name>__<tool>` (for example `music__generate_song`) and routed back to the server they came from. Agents discover them the standard way: `initialize`, then `tools/list` / `prompts/list`. When a server is turned on or off, connected clients get `notifications/tools/list_changed`.
+
+## Run
+
+```bash
+cargo install --git https://github.com/totszwai/mcpserve
+mcpserve                      # uses <config dir>/mcpserve/config.toml
+mcpserve --config ./config.toml
+```
+
+The default config is `%APPDATA%\mcpserve\config.toml` on Windows, `~/.config/mcpserve/config.toml` on Linux and `~/Library/Application Support/mcpserve/config.toml` on macOS. A commented template is written there on first run. Logs go to stderr (`RUST_LOG=debug` for more), including each child's stderr.
+
+## Config
+
+```toml
+[server]
+bind = "127.0.0.1:39017"      # default
+# token = "long-random-secret"  # required if bind is not a loopback address
+
+# Songs with YuE2: https://github.com/totszwai/mcp-music-synth
+[[mcp]]
+name = "music"
+command = "uvx"
+args = ["--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
+env = { YUE2_URL = "http://127.0.0.1:8087", OUTPUT_DIR = "C:/Users/you/Music/songs" }
+enabled = true
+
+# Tailscale status and auto-start: https://github.com/totszwai/mcp-tailscale-mon
+# (see its README for the install command)
+[[mcp]]
+name = "tailscale"
+command = "mcp-tailscale-mon"
+enabled = true
+
+# A remote Streamable HTTP server
+[[mcp]]
+name = "remote"
+url = "https://example.com/mcp"
+headers = { Authorization = "Bearer ..." }
+enabled = false
+```
+
+| Key | Meaning |
+| --- | --- |
+| `name` | Prefix for its tools. Letters, digits, `-`, `_`; no `__`. Keep it short: a prefixed name over 64 characters is skipped with a warning. |
+| `command`, `args`, `env`, `cwd` | A stdio server. `command` is looked up on PATH (Windows `.cmd` shims like `npx` work). |
+| `url`, `headers` | A remote Streamable HTTP server instead. |
+| `enabled` | Defaults to `true`. Toggling a server at runtime writes this back, keeping your comments. |
+
+A server that fails to start or crashes is shown as errored and logged; the rest keep working. On Windows, children run without console windows and are killed with mcpserve (job object). `[server]` changes need a restart; `[[mcp]]` changes apply on reload and only restart the entries that changed.
+
+## Connect a client
+
+Any client that speaks Streamable HTTP, for example:
+
+```json
+{ "mcpServers": { "mcpserve": { "url": "http://127.0.0.1:39017/mcp" } } }
+```
+
+With a token, send `Authorization: Bearer <token>`.
+
+## Use as a library
+
+The headless binary is a thin wrapper over the library, so a UI can run it in-process:
+
+```rust
+let hub = mcpserve::Hub::start(mcpserve::config::default_path()).await?;
+hub.list().await;                    // name, enabled, status (running/stopped/error)
+hub.set_enabled("music", false).await?;
+hub.reload().await?;                 // re-read config.toml
+let listener = tokio::net::TcpListener::bind(hub.config().await.bind_addr()?).await?;
+mcpserve::serve(hub, listener, cancellation_token).await?;
+```
+
+## Security
+
+- **Anyone who can reach the endpoint can run every tool**, and editing `config.toml` means running any program as you. Treat both like a shell.
+- It binds to `127.0.0.1` by default, and loopback requests with a foreign `Host` header are rejected (blocks DNS rebinding from web pages).
+- To expose it (LAN, Tailscale), set `bind` to that address and a long random `token`; mcpserve refuses to start a non-loopback bind without one. Traffic is plain HTTP, so prefer a private network like Tailscale over the open internet.
+- Keep the config file private: it holds the token and any secrets in `env`/`headers`.
+
+## Limits
+
+- Resources are not passed through yet (tools and prompts are).
+- Pagination is flattened: `tools/list` returns everything in one page.
+
+## Development
+
+```bash
+cargo test      # includes an end-to-end test with examples/echo.rs as a stdio child
+cargo clippy --all-targets -- -D warnings
+```
