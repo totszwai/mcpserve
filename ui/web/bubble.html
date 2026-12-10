@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mcpserve</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; font: 13px system-ui, sans-serif; color: #f8fafc; user-select: none; }
+  #wrap { display: inline-block; padding: 4px; }
+  #bubble { width: 48px; height: 48px; border-radius: 50%; background: rgba(37, 99, 235, .75); display: grid; place-items: center; font-weight: 700; font-size: 11px; cursor: grab; }
+  #panel { display: none; width: 260px; margin-top: 4px; padding: 6px; border-radius: 10px; background: rgba(15, 23, 42, .85); }
+  body.open #panel { display: block; }
+  .row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
+  .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st { font-size: 11px; opacity: .8; }
+  .running { color: #4ade80; } .error { color: #f87171; } .stopped { color: #94a3b8; }
+  .empty { opacity: .7; padding: 4px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="bubble" data-tauri-drag-region title="mcpserve (drag to move)">MCP</div>
+  <div id="panel" role="list" aria-label="MCP servers"></div>
+</div>
+<script>
+const { invoke } = window.__TAURI__.core;
+const panel = document.getElementById("panel"), wrap = document.getElementById("wrap");
+let open = false, timer = 0;
+
+function fit() {
+  return invoke("set_expanded", { expanded: open, width: wrap.offsetWidth, height: wrap.offsetHeight });
+}
+
+async function render() {
+  const list = await invoke("list_mcps");
+  panel.replaceChildren();
+  if (!list.length) panel.innerHTML = '<div class="empty">No MCPs in config.toml. Use Settings in the tray menu.</div>';
+  for (const m of list) {
+    const row = document.createElement("div"); row.className = "row"; row.setAttribute("role", "listitem");
+    const name = document.createElement("span"); name.className = "name"; name.textContent = m.name;
+    const st = document.createElement("span"); st.className = "st " + m.status.state;
+    st.textContent = m.status.state; if (m.status.error) st.title = m.status.error;
+    const sw = document.createElement("input"); sw.type = "checkbox"; sw.setAttribute("role", "switch");
+    sw.checked = m.enabled; sw.setAttribute("aria-label", "Enable " + m.name);
+    sw.onchange = async () => {
+      sw.disabled = true; st.textContent = sw.checked ? "starting…" : "stopping…";
+      try { await invoke("set_enabled", { name: m.name, enabled: sw.checked }); }
+      catch (e) { st.textContent = "error"; st.title = String(e); }
+      if (open) { await render(); await fit(); }
+    };
+    row.append(name, st, sw); panel.append(row);
+  }
+}
+
+document.body.addEventListener("mouseenter", async () => {
+  if (open) return;
+  open = true; document.body.classList.add("open");
+  await render(); await fit();
+  timer = setInterval(async () => { if (open && !panel.querySelector("input:disabled")) { await render(); await fit(); } }, 2000);
+});
+document.body.addEventListener("mouseleave", async () => {
+  open = false; clearInterval(timer); document.body.classList.remove("open");
+  await fit();
+});
+<\/script>
+</body>
+</html>
