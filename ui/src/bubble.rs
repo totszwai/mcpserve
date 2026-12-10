@@ -6,9 +6,10 @@ use tauri::{
     LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewWindow, Window, WindowEvent,
 };
 
-/// Where the collapsed bubble sat before it expanded (Some while expanded).
+/// How far expanding moved the window to keep the panel on screen (zero while collapsed).
+/// The collapsed spot is always the current position minus this shift, so dragging while expanded is kept.
 #[derive(Default)]
-pub struct Expanded(Mutex<Option<PhysicalPosition<i32>>>);
+pub struct Expanded(Mutex<PhysicalPosition<i32>>);
 
 #[tauri::command]
 pub async fn list_mcps(hub: State<'_, Hub>) -> Result<Vec<McpInfo>, String> {
@@ -22,7 +23,7 @@ pub async fn set_enabled(hub: State<'_, Hub>, name: String, enabled: bool) -> Re
         .map_err(|e| format!("{e:#}"))
 }
 
-/// Resize to the panel's CSS size; when expanded, shift it to stay on screen and put it back on collapse.
+/// Resize to the panel's CSS size; when expanded, shift it to stay on screen and undo that shift on collapse.
 #[tauri::command]
 pub fn set_expanded(
     window: WebviewWindow,
@@ -32,15 +33,16 @@ pub fn set_expanded(
     height: f64,
 ) -> Result<(), String> {
     let run = || -> tauri::Result<()> {
-        let mut home = state.0.lock().unwrap();
+        let mut shift = state.0.lock().unwrap();
         window.set_size(LogicalSize::new(width, height))?;
-        if expanded {
-            let origin = *home.get_or_insert(window.outer_position()?);
-            let scale = window.scale_factor()?;
-            let size = PhysicalSize::new((width * scale) as u32, (height * scale) as u32);
-            window.set_position(clamp(&window, origin, size)?)?;
-        } else if let Some(origin) = home.take() {
-            window.set_position(origin)?;
+        let current = window.outer_position()?;
+        let home = PhysicalPosition::new(current.x - shift.x, current.y - shift.y);
+        let scale = window.scale_factor()?;
+        let size = PhysicalSize::new((width * scale) as u32, (height * scale) as u32);
+        let target = if expanded { clamp(&window, home, size)? } else { home };
+        *shift = PhysicalPosition::new(target.x - home.x, target.y - home.y);
+        if target != current {
+            window.set_position(target)?;
         }
         Ok(())
     };
@@ -56,18 +58,16 @@ fn position_file(window: &impl Manager<tauri::Wry>) -> PathBuf {
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::Moved(pos) = event {
-        // Busy or Some = we're moving it for an expand/collapse, not the user dragging it.
-        let dragged = window
-            .state::<Expanded>()
-            .0
-            .try_lock()
-            .is_ok_and(|h| h.is_none());
-        if dragged {
-            let _ = std::fs::write(
-                position_file(window),
-                serde_json::to_string(&(pos.x, pos.y)).unwrap(),
-            );
-        }
+        // set_expanded holds the lock while it moves the window; its own moves keep the collapsed spot.
+        let state = window.state::<Expanded>();
+        let Ok(shift) = state.0.try_lock() else {
+            return;
+        };
+        let home = (pos.x - shift.x, pos.y - shift.y);
+        let _ = std::fs::write(
+            position_file(window),
+            serde_json::to_string(&home).unwrap(),
+        );
     }
 }
 

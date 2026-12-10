@@ -6,7 +6,8 @@
 <style>
   html, body { margin: 0; background: transparent; overflow: hidden; font: 13px system-ui, sans-serif; color: #f8fafc; user-select: none; }
   #wrap { display: inline-block; padding: 4px; }
-  #bubble { width: 48px; height: 48px; border-radius: 50%; background: rgba(37, 99, 235, .25); display: grid; place-items: center; font-weight: 700; font-size: 11px; cursor: grab; }
+  #bubble { width: 48px; height: 48px; border-radius: 50%; background: rgba(37, 99, 235, .25); display: grid; place-items: center; cursor: grab; }
+  #bubble img { width: 36px; height: 36px; pointer-events: none; }
   #panel { display: none; width: 260px; margin-top: 4px; padding: 6px; border-radius: 10px; background: rgba(15, 23, 42, .85); }
   body.open #panel { display: block; }
   .row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
@@ -18,7 +19,7 @@
 </head>
 <body>
 <div id="wrap">
-  <div id="bubble" data-tauri-drag-region title="mcpserve (drag to move)">MCP</div>
+  <div id="bubble" data-tauri-drag-region title="mcpserve (drag to move)"><img src="icon.png" alt="" draggable="false"></div>
   <div id="panel" role="list" aria-label="MCP servers"></div>
 </div>
 <script>
