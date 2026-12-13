@@ -95,6 +95,10 @@ cargo run -p mcpserve-ui --release      # or add: -- --config path/to/config.tom
 
 Linux builds need the WebKitGTK dev packages (`libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev`). Windows needs WebView2, which ships with Windows 10/11.
 
+### Install on Windows
+
+Download `setup.exe` from [Releases](https://github.com/totszwai/mcpserve/releases), run it (no admin needed), then start mcpserve from the Start Menu. It reads the same `%APPDATA%\mcpserve\config.toml` as the command-line build. The installer is unsigned, so SmartScreen shows "More info" > "Run anyway". Quit any other running copy first: only one can hold the port.
+
 ## Security
 
 - **Anyone who can reach the endpoint can run every tool**, and editing `config.toml` means running any program as you. Treat both like a shell.
