@@ -16,7 +16,7 @@ mcpserve                      # uses <config dir>/mcpserve/config.toml
 mcpserve --config ./config.toml
 ```
 
-The default config is `%APPDATA%\mcpserve\config.toml` on Windows, `~/.config/mcpserve/config.toml` on Linux and `~/Library/Application Support/mcpserve/config.toml` on macOS. A commented template is written there on first run. Logs go to stderr (`RUST_LOG=debug` for more), including each child's stderr.
+The default config is `%APPDATA%\mcpserve\config.toml` on Windows, `~/.config/mcpserve/config.toml` on Linux and `~/Library/Application Support/mcpserve/config.toml` on macOS. A commented template is written there on first run. Logs go to stderr (`RUST_LOG=debug` for more), including each child's stderr, the log messages it sends and any `log_files` you list.
 
 ## Config
 
@@ -32,6 +32,7 @@ name = "music"
 command = "uvx"
 args = ["--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
 env = { YUE2_URL = "http://127.0.0.1:8087", OUTPUT_DIR = "C:/Users/you/Music/songs" }
+log_files = ["C:/Users/you/AppData/Roaming/music-synth/workspace/yue2.log"]
 enabled = true
 
 # Tailscale status and auto-start: https://github.com/totszwai/mcp-tailscale-mon
@@ -54,6 +55,7 @@ enabled = false
 | `name` | Prefix for its tools. Letters, digits, `-`, `_`; no `__`. Keep it short: a prefixed name over 64 characters is skipped with a warning. |
 | `command`, `args`, `env`, `cwd` | A stdio server. `command` is looked up on PATH (Windows `.cmd` shims like `npx` work). |
 | `url`, `headers` | A remote Streamable HTTP server instead. |
+| `log_files` | Files the server writes its own logs to (use full paths). New lines are added to mcpserve's log under the server's name, prefixed with the file name, so they show up in the Logs window. Only lines written after mcpserve starts following are shown; a file that doesn't exist yet is picked up when it appears. Changing this list restarts that server. |
 | `enabled` | Defaults to `true`. Toggling a server at runtime writes this back, keeping your comments. |
 
 A server that fails to start or crashes is shown as errored and logged; the rest keep working. On Windows, children run without console windows and are killed with mcpserve (job object). `[server]` changes need a restart; `[[mcp]]` changes apply on reload and only restart the entries that changed.
@@ -85,9 +87,10 @@ mcpserve::serve(hub, listener, cancellation_token).await?;
 
 `ui/` is a Tauri v2 app that runs the same gateway in-process and adds:
 
-- **Tray icon** with Settings, Show/Hide bubble and Quit.
+- **Tray icon** with Settings, Logs, Show/Hide bubble and Quit.
+- **Logs window** (tray > Logs): a live tail of mcpserve's own log and every server's stderr, log messages and `log_files`, with a filter per server. It keeps the last 2000 lines; `mcpserve.log` next to `config.toml` has the full run.
 - **Bubble**: a small semi-transparent, always-on-top circle you can drag anywhere. Hover it to list your MCPs with their status (running, stopped, error) and a switch each. The window only grows while expanded, so it doesn't block clicks on the desktop. Its position is saved next to `config.toml` (`bubble.json`) and kept on a connected monitor.
-- **Settings** opens `config.toml` in your browser: a plain editor that checks the file before saving and then applies it. The page is served on `127.0.0.1` only, behind a random token that changes every launch.
+- **Settings** opens `config.toml` in your browser: a plain editor that checks the file before saving and then applies it. The page is served on `127.0.0.1` only, behind a random token that changes every launch. It also links to the same live logs page.
 
 ```bash
 cargo run -p mcpserve-ui --release      # or add: -- --config path/to/config.toml

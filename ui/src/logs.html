@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>mcpserve logs</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font: 14px system-ui, sans-serif; background: #111; color: #ddd; }
+  header { padding: .5rem; background: #222; }
+  select { font: inherit; }
+  #logs { flex: 1; overflow: auto; margin: 0; padding: .5rem; font: 12px ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<header><label for="mcp">MCP</label> <select id="mcp"><option value="">All</option></select></header>
+<pre id="logs"></pre>
+<script>
+const q = location.search;
+const logs = document.getElementById("logs"), mcp = document.getElementById("mcp");
+let lines = [], since = 0;
+function render() {
+  const atBottom = logs.scrollHeight - logs.scrollTop - logs.clientHeight < 20;
+  const f = mcp.value;
+  logs.textContent = lines.filter(l => !f || new RegExp("\\bmcp=" + f.replace(/[^\w-]/g, "\\$&") + "(?!\\S)").test(l)).join("\n");
+  if (atBottom) logs.scrollTop = logs.scrollHeight;
+}
+mcp.onchange = render;
+async function poll() {
+  try {
+    const r = await fetch("/logs" + q + "&since=" + since);
+    if (r.ok) {
+      const p = await r.json();
+      if (p.first > since) lines = [];
+      lines.push(...p.lines);
+      if (lines.length > 2000) lines.splice(0, lines.length - 2000);
+      since = p.next;
+      for (const l of p.lines) for (const [, name] of l.matchAll(/\bmcp=(\S+)/g))
+        if (![...mcp.options].some(o => o.value === name)) mcp.add(new Option(name, name));
+      if (p.lines.length) render();
+    }
+  } catch {}
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

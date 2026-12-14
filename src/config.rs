@@ -21,6 +21,7 @@ bind = "127.0.0.1:39017"
 # command = "uvx"
 # args = ["--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
 # enabled = true
+# log_files = ["C:/path/to/server.log"]   # also tail files the server writes its own logs to
 "#;
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -68,6 +69,9 @@ pub struct McpEntry {
     pub headers: BTreeMap<String, String>,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Files this server writes its own logs to; new lines show up in mcpserve's log under its name.
+    #[serde(default)]
+    pub log_files: Vec<PathBuf>,
 }
 
 fn default_bind() -> String {
@@ -175,6 +179,10 @@ mod tests {
         assert!(Config::parse("[server]\nbind = \"0.0.0.0:1\"\ntoken = \"x\"").is_ok());
         assert!(Config::parse("[[mcp]]\nname = \"a__b\"\ncommand = \"x\"").is_err());
         assert!(Config::parse("[[mcp]]\nname = \"a\"").is_err());
+        let c =
+            Config::parse("[[mcp]]\nname = \"a\"\ncommand = \"x\"\nlog_files = [\"/tmp/a.log\"]")
+                .unwrap();
+        assert_eq!(c.mcp[0].log_files, [PathBuf::from("/tmp/a.log")]);
         assert!(
             Config::parse(
                 "[[mcp]]\nname = \"a\"\ncommand = \"x\"\n[[mcp]]\nname = \"a\"\nurl = \"http://x\""

@@ -3,6 +3,7 @@
 pub mod config;
 mod gateway;
 mod hub;
+mod tail;
 
 pub use config::Config;
 pub use gateway::serve;

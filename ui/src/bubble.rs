@@ -61,7 +61,9 @@ fn position_file(window: &impl Manager<tauri::Wry>) -> PathBuf {
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
-    if let WindowEvent::Moved(pos) = event {
+    if let WindowEvent::Moved(pos) = event
+        && window.label() == "bubble"
+    {
         // set_expanded holds the lock while it moves the window; its own moves keep the collapsed spot.
         let state = window.state::<Expanded>();
         let Ok(shift) = state.0.try_lock() else {
