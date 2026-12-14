@@ -30,6 +30,10 @@ pub async fn start(hub: Hub, logs: Logs) -> Result<String> {
         .route("/config", get(read).post(save))
         .route("/reload", post(reload))
         .route("/logs", get(logs_since))
+        .route(
+            "/logs.html",
+            get(|| async { Html(include_str!("logs.html")) }),
+        )
         .with_state(App { hub, logs })
         .layer(axum::middleware::from_fn(
             move |req: Request, next: Next| {

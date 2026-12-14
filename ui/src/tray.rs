@@ -1,6 +1,6 @@
-//! Tray icon: Settings, Toggle bubble, Quit.
+//! Tray icon: Settings, Logs, Toggle bubble, Quit.
 use tauri::{
-    App, Manager,
+    App, Manager, WebviewUrl, WebviewWindowBuilder,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
@@ -11,6 +11,7 @@ pub fn build(app: &App, settings_url: String) -> tauri::Result<()> {
         app,
         &[
             &MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?,
+            &MenuItem::with_id(app, "logs", "Logs", true, None::<&str>)?,
             &MenuItem::with_id(app, "bubble", "Toggle bubble", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?,
         ],
@@ -23,6 +24,21 @@ pub fn build(app: &App, settings_url: String) -> tauri::Result<()> {
             "settings" => {
                 if let Err(e) = open::that(&settings_url) {
                     tracing::error!("opening browser: {e}");
+                }
+            }
+            "logs" => {
+                // The settings server also serves the live log page, behind the same token.
+                let url = settings_url.replacen("/?", "/logs.html?", 1);
+                if let Some(w) = app.get_webview_window("logs") {
+                    let _ = w.show().and_then(|_| w.set_focus());
+                } else if let Err(e) = url.parse().map_err(|e| format!("{e}")).and_then(|u| {
+                    WebviewWindowBuilder::new(app, "logs", WebviewUrl::External(u))
+                        .title("mcpserve logs")
+                        .inner_size(900.0, 600.0)
+                        .build()
+                        .map_err(|e| e.to_string())
+                }) {
+                    tracing::error!("opening logs window: {e}");
                 }
             }
             "bubble" => {

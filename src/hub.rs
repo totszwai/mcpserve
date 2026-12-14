@@ -17,6 +17,7 @@ use tokio::{
     io::AsyncBufReadExt,
     sync::{Mutex, broadcast},
 };
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::config::{Config, McpEntry, persist_enabled, valid_name};
 
@@ -59,6 +60,7 @@ impl ClientHandler for ChildHandler {
         _: NotificationContext<RoleClient>,
     ) {
         // Name the child like its tools are named, so clients can tell the sources apart.
+        tracing::info!(mcp = %self.name, "{}", params.data.as_str().map_or_else(|| params.data.to_string(), str::to_string));
         params.logger = Some(match params.logger {
             Some(l) if l != self.name => format!("{}/{l}", self.name),
             _ => self.name.clone(),
@@ -74,6 +76,8 @@ struct State {
     config: Config,
     running: HashMap<String, Client>,
     errors: HashMap<String, String>,
+    /// One follower per (mcp, log file) of an enabled entry; dropping the guard stops it.
+    tails: HashMap<(String, PathBuf), DropGuard>,
 }
 
 struct Inner {
@@ -192,6 +196,28 @@ impl Hub {
             let old = std::mem::replace(&mut st.config, config.clone());
             st.errors
                 .retain(|n, _| config.mcp.iter().any(|m| &m.name == n && m.enabled));
+            let wanted: Vec<_> = (config.mcp.iter().filter(|m| m.enabled))
+                .flat_map(|m| m.log_files.iter().map(|f| (m.name.clone(), f.clone())))
+                .collect();
+            st.tails.retain(|k, _| wanted.contains(k));
+            for key in wanted {
+                st.tails.entry(key.clone()).or_insert_with(|| {
+                    let (mcp, file) = key;
+                    let name = file
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    let ct = CancellationToken::new();
+                    let stop = ct.clone();
+                    tokio::spawn(async move {
+                        let follow = crate::tail::follow(
+                            &file,
+                            |l| tracing::info!(mcp = %mcp, "{name}: {l}"),
+                        );
+                        tokio::select! { _ = stop.cancelled() => {}, _ = follow => {} }
+                    });
+                    ct.drop_guard()
+                });
+            }
             // Keep a running child only if its entry is unchanged and still enabled.
             let keep = |n: &String| {
                 config

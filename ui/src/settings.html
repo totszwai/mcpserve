@@ -8,7 +8,6 @@
   textarea { width: 100%; height: 60vh; font: 13px ui-monospace, Consolas, monospace; box-sizing: border-box; }
   #msg { white-space: pre-wrap; margin-top: .5rem; }
   .err { color: #b91c1c; }
-  #logs { height: 40vh; overflow: auto; margin: 0; padding: .5rem; background: #111; color: #ddd; font: 12px ui-monospace, Consolas, monospace; white-space: pre-wrap; }
 </style>
 </head>
 <body>
@@ -21,9 +20,7 @@
   <button id="reload">Reload from disk</button>
 </p>
 <div id="msg" role="status"></div>
-<h2>Logs</h2>
-<p><label for="mcp">MCP</label> <select id="mcp"><option value="">All</option></select></p>
-<pre id="logs"></pre>
+<p><a id="logsLink" href="/logs.html" target="_blank">Open the live logs</a> (every MCP's output, plus any <code>log_files</code> you list)</p>
 <script>
 const q = location.search, cfg = document.getElementById("cfg"), msg = document.getElementById("msg");
 function show(text, ok) { msg.textContent = text; msg.className = ok ? "" : "err"; }
@@ -42,32 +39,7 @@ document.getElementById("reload").onclick = async () => {
 };
 load();
 
-const logs = document.getElementById("logs"), mcp = document.getElementById("mcp");
-let lines = [], since = 0;
-function render() {
-  const atBottom = logs.scrollHeight - logs.scrollTop - logs.clientHeight < 20;
-  const f = mcp.value;
-  logs.textContent = lines.filter(l => !f || new RegExp("\\bmcp=" + f.replace(/[^\w-]/g, "\\$&") + "(?!\\S)").test(l)).join("\n");
-  if (atBottom) logs.scrollTop = logs.scrollHeight;
-}
-mcp.onchange = render;
-async function poll() {
-  try {
-    const r = await fetch("/logs" + q + "&since=" + since);
-    if (r.ok) {
-      const p = await r.json();
-      if (p.first > since) lines = [];
-      lines.push(...p.lines);
-      if (lines.length > 2000) lines.splice(0, lines.length - 2000);
-      since = p.next;
-      for (const l of p.lines) for (const [, name] of l.matchAll(/\bmcp=(\S+)/g))
-        if (![...mcp.options].some(o => o.value === name)) mcp.add(new Option(name, name));
-      if (p.lines.length) render();
-    }
-  } catch {}
-}
-poll();
-setInterval(poll, 2000);
+document.getElementById("logsLink").href += q;
 </script>
 </body>
 </html>
