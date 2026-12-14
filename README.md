@@ -120,3 +120,7 @@ Download `setup.exe` from [Releases](https://github.com/totszwai/mcpserve/releas
 cargo test      # includes an end-to-end test with examples/echo.rs as a stdio child
 cargo clippy --all-targets -- -D warnings
 ```
+
+## Releases
+
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Use conventional PR titles (`feat:`, `fix:`, `chore:`, ...), since PRs are squash-merged and the title becomes the commit title. After each merge to `main`, release-please opens or updates a release PR that bumps the version in both `Cargo.toml` files and `Cargo.lock` and updates `CHANGELOG.md` (`fix:` bumps the patch version, `feat:` the minor). Merging that release PR creates the `vX.Y.Z` tag and GitHub release, builds the Windows installer and attaches it to the release. The version comes from `ui/Cargo.toml`, so the installer name matches the tag. Pushing a `v*` tag by hand still builds and attaches the installer.
