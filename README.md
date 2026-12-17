@@ -30,7 +30,7 @@ bind = "127.0.0.1:39017"      # default
 [[mcp]]
 name = "music"
 command = "uvx"
-args = ["--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
+args = ["--refresh-package", "mcp-music-synth", "--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
 env = { YUE2_URL = "http://127.0.0.1:8087", OUTPUT_DIR = "C:/Users/you/Music/songs" }
 log_files = ["C:/Users/you/AppData/Roaming/music-synth/workspace/yue2.log"]
 enabled = true
@@ -57,6 +57,8 @@ enabled = false
 | `url`, `headers` | A remote Streamable HTTP server instead. |
 | `log_files` | Files the server writes its own logs to (use full paths). New lines are added to mcpserve's log under the server's name, prefixed with the file name, so they show up in the Logs window. Only lines written after mcpserve starts following are shown; a file that doesn't exist yet is picked up when it appears. Changing this list restarts that server. |
 | `enabled` | Defaults to `true`. Toggling a server at runtime writes this back, keeping your comments. |
+
+`--refresh-package <package>` makes `uvx` check for a newer version of just that package on each launch, so a server installed from git picks up updates without clearing the uv cache. An existing `config.toml` is never rewritten, so add the flag to its `args` yourself.
 
 A server that fails to start or crashes is shown as errored and logged; the rest keep working. On Windows, children run without console windows and are killed with mcpserve (job object). `[server]` changes need a restart; `[[mcp]]` changes apply on reload and only restart the entries that changed.
 
