@@ -19,7 +19,7 @@ bind = "127.0.0.1:39017"
 # [[mcp]]
 # name = "music"
 # command = "uvx"
-# args = ["--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
+# args = ["--refresh-package", "mcp-music-synth", "--from", "git+https://github.com/totszwai/mcp-music-synth", "mcp-music-synth"]
 # enabled = true
 # log_files = ["C:/path/to/server.log"]   # also tail files the server writes its own logs to
 "#;
