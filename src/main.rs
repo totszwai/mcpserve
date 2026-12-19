@@ -25,6 +25,8 @@ async fn main() -> Result<()> {
         }
     }
     tracing::info!("config: {}", path.display());
+    #[cfg(windows)]
+    mcpserve::tailscale::launch_if_needed();
     let hub = mcpserve::Hub::start(path).await?;
     let addr = hub.config().await.bind_addr()?;
     let listener = tokio::net::TcpListener::bind(addr)
