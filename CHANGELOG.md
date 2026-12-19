@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/totszwai/mcpserve/compare/v0.1.0...v0.2.0) (2026-12-19)
+
+
+### Features
+
+* launch tailscale-ipn.exe at startup on Windows if not running ([#11](https://github.com/totszwai/mcpserve/issues/11)) ([2c98224](https://github.com/totszwai/mcpserve/commit/2c98224a1e7908b9d2dcf139b41ce2814c23250b))
+
 ## [0.1.0](https://github.com/totszwai/mcpserve/compare/v0.0.2...v0.1.0) (2026-12-17)
 
 

@@ -1,6 +1,6 @@
 [package]
 name = "mcpserve"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "MCP gateway: runs your MCP servers and serves them all on one Streamable HTTP endpoint"
 repository = "https://github.com/totszwai/mcpserve"
