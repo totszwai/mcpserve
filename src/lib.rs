@@ -4,6 +4,10 @@ pub mod config;
 mod gateway;
 mod hub;
 mod tail;
+#[cfg(windows)]
+pub mod tailscale;
+#[cfg(not(windows))]
+mod tailscale;
 
 pub use config::Config;
 pub use gateway::serve;

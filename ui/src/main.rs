@@ -19,6 +19,8 @@ fn main() {
     let logs = logs::Logs::default();
     logs.init(&path.with_file_name("mcpserve.log"));
     // A broken config.toml is fatal here too: there's nothing to show without it.
+    #[cfg(windows)]
+    mcpserve::tailscale::launch_if_needed();
     let hub = mcpserve::Hub::open(path).expect("loading config.toml");
     let ct = CancellationToken::new();
 
