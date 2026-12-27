@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/totszwai/mcpserve/compare/v0.2.0...v0.3.0) (2026-12-27)
+
+
+### Features
+
+* **docker:** add headless web ui and container image ([#13](https://github.com/totszwai/mcpserve/issues/13)) ([4f42353](https://github.com/totszwai/mcpserve/commit/4f42353cc05e2b61346e3d8e252fea461b701637))
+
 ## [0.2.0](https://github.com/totszwai/mcpserve/compare/v0.1.0...v0.2.0) (2026-12-19)
 
 
