@@ -101,7 +101,7 @@ The pages need `?t=<token>` on every request. The token is `[server] token` when
 The `Dockerfile` builds the headless `mcpserve` binary on Debian with `uv`/`uvx`, Python and git, so Python MCP servers installed with `uvx` (including from git) run out of the box. It runs as a non-root user (uid 10001) and keeps `config.toml`, `mcpserve.log` and the uv cache in `/data`. The web UI is on by default (`MCPSERVE_UI=1`).
 
 ```bash
-docker compose up -d --build
+docker compose up -d          # pulls ghcr.io/totszwai/mcpserve:latest; to build locally, uncomment `build: .` in docker-compose.yml and add --build
 docker compose logs mcpserve     # shows the settings URL on first start if no token was set
 ```
 
