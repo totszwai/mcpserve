@@ -139,6 +139,16 @@ pub async fn serve(
     listener: tokio::net::TcpListener,
     ct: CancellationToken,
 ) -> Result<()> {
+    serve_with(hub, listener, ct, None).await
+}
+
+/// Like serve(), plus the settings/logs pages (see settings::router) on the same port when given.
+pub async fn serve_with(
+    hub: Hub,
+    listener: tokio::net::TcpListener,
+    ct: CancellationToken,
+    ui: Option<axum::Router>,
+) -> Result<()> {
     let config = hub.config().await;
     let addr = config.bind_addr()?; // re-checks the token rule
     // rmcp's Host check only does exact matches, so it is off and ours (below) replaces it.
@@ -148,6 +158,31 @@ pub async fn serve(
     let service: StreamableHttpService<Gateway, LocalSessionManager> =
         StreamableHttpService::new(move || Ok(Gateway(hub.clone())), Default::default(), http);
     let mut router = axum::Router::new().route_service("/mcp", service);
+    if let Some(token) = config.server.token.clone().filter(|t| !t.is_empty()) {
+        router = router.layer(axum::middleware::from_fn(
+            move |req: Request, next: Next| {
+                let expected = format!("Bearer {token}");
+                let ok = req
+                    .headers()
+                    .get(AUTHORIZATION)
+                    .is_some_and(|v| v.as_bytes() == expected.as_bytes());
+                async move {
+                    if ok {
+                        next.run(req).await
+                    } else {
+                        Response::builder()
+                            .status(StatusCode::UNAUTHORIZED)
+                            .body(Default::default())
+                            .unwrap()
+                    }
+                }
+            },
+        ));
+    }
+    // The pages check their own ?t= token, so they join after the /mcp bearer check.
+    if let Some(ui) = ui {
+        router = router.merge(ui);
+    }
     if addr.ip().is_loopback() {
         let extra = config.server.allowed_hosts;
         router = router.layer(axum::middleware::from_fn(
@@ -165,27 +200,6 @@ pub async fn serve(
                         Response::builder()
                             .status(StatusCode::FORBIDDEN)
                             .body("Forbidden: Host header is not allowed".into())
-                            .unwrap()
-                    }
-                }
-            },
-        ));
-    }
-    if let Some(token) = config.server.token.filter(|t| !t.is_empty()) {
-        let expected = format!("Bearer {token}");
-        router = router.layer(axum::middleware::from_fn(
-            move |req: Request, next: Next| {
-                let ok = req
-                    .headers()
-                    .get(AUTHORIZATION)
-                    .is_some_and(|v| v.as_bytes() == expected.as_bytes());
-                async move {
-                    if ok {
-                        next.run(req).await
-                    } else {
-                        Response::builder()
-                            .status(StatusCode::UNAUTHORIZED)
-                            .body(Default::default())
                             .unwrap()
                     }
                 }

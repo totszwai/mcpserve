@@ -14,6 +14,7 @@ Tools and prompts are renamed `<name>__<tool>` (for example `music__generate_son
 cargo install --git https://github.com/totszwai/mcpserve
 mcpserve                      # uses <config dir>/mcpserve/config.toml
 mcpserve --config ./config.toml
+mcpserve --ui                 # also serve the Settings and Logs pages on the same port
 ```
 
 The default config is `%APPDATA%\mcpserve\config.toml` on Windows, `~/.config/mcpserve/config.toml` on Linux and `~/Library/Application Support/mcpserve/config.toml` on macOS. A commented template is written there on first run. Logs go to stderr (`RUST_LOG=debug` for more), including each child's stderr, the log messages it sends and any `log_files` you list.
@@ -84,6 +85,29 @@ hub.reload().await?;                 // re-read config.toml
 let listener = tokio::net::TcpListener::bind(hub.config().await.bind_addr()?).await?;
 mcpserve::serve(hub, listener, cancellation_token).await?;
 ```
+
+## Headless web UI
+
+`mcpserve --ui` (or `MCPSERVE_UI=1`) also serves the desktop app's Settings and Logs pages on the same port as `/mcp`:
+
+```
+http://127.0.0.1:39017/?t=<token>
+```
+
+The pages need `?t=<token>` on every request. The token is `[server] token` when one is set; otherwise (loopback binds only) it is random for each run and printed in the log as `settings: http://...`. `/mcp` still needs its `Authorization: Bearer <token>` header, and the page token does not grant access to `/mcp`. On a loopback bind the same `Host` check applies to the pages. Anyone with the page token can edit `config.toml`, so treat the URL like a password. With `--ui`, logs also go to `mcpserve.log` next to `config.toml`.
+
+## Docker
+
+The `Dockerfile` builds the headless `mcpserve` binary on Debian with `uv`/`uvx`, Python and git, so Python MCP servers installed with `uvx` (including from git) run out of the box. It runs as a non-root user (uid 10001) and keeps `config.toml`, `mcpserve.log` and the uv cache in `/data`. The web UI is on by default (`MCPSERVE_UI=1`).
+
+```bash
+docker compose up -d --build
+docker compose logs mcpserve     # shows the settings URL on first start if no token was set
+```
+
+On the first start, if `/data/config.toml` does not exist, the entrypoint writes one with `bind = "0.0.0.0:39017"` and `token` set to `MCPSERVE_TOKEN`, or to a random token if that variable is empty. `MCPSERVE_TOKEN` may only use letters, digits, `.`, `_`, `~` and `-`. An existing `config.toml` is never changed. Then open `http://<host>:39017/?t=<token>` for Settings, and point MCP clients at `http://<host>:39017/mcp` with `Authorization: Bearer <token>`.
+
+The mounted `/data` directory must be writable by uid 10001. Inside a container, `bind` must not be a loopback address, or published ports and other containers cannot reach it; a non-loopback bind requires a token. Publish the port only on a trusted network, or reach it through a private reverse proxy such as Tailscale Serve.
 
 ## Desktop app (tray + bubble)
 
