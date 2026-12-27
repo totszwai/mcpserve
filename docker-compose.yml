@@ -1,0 +1,11 @@
+services:
+  mcpserve:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "39017:39017"
+    volumes:
+      - ./data:/data
+    # Used only when /data/config.toml does not exist yet; otherwise set [server] token in the file.
+    environment:
+      MCPSERVE_TOKEN: "change-me-to-a-long-random-secret"

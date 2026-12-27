@@ -2,8 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bubble;
-mod logs;
-mod settings;
+use mcpserve::logs;
+use mcpserve::settings;
 mod tray;
 
 use tauri::Manager;
@@ -17,7 +17,7 @@ fn main() {
         .unwrap_or_else(mcpserve::config::default_path);
     // Capture logs (memory + mcpserve.log next to config.toml) before anything else logs.
     let logs = logs::Logs::default();
-    logs.init(&path.with_file_name("mcpserve.log"));
+    logs.init(&path.with_file_name("mcpserve.log"), false);
     // A broken config.toml is fatal here too: there's nothing to show without it.
     #[cfg(windows)]
     mcpserve::tailscale::launch_if_needed();

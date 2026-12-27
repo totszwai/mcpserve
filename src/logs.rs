@@ -21,6 +21,8 @@ struct Inner {
     next: u64,
     partial: Vec<u8>,
     file: Option<File>,
+    /// Also copy output to stderr, for headless runs read with e.g. docker logs.
+    stderr: bool,
 }
 
 #[derive(Serialize)]
@@ -33,11 +35,13 @@ pub struct Page {
 
 impl Logs {
     /// Capture tracing output here and in file (truncated now). A file that can't be opened is skipped.
-    pub fn init(&self, file: &Path) {
+    pub fn init(&self, file: &Path, stderr: bool) {
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        self.0.lock().unwrap().file = File::create(file).ok();
+        let mut inner = self.0.lock().unwrap();
+        inner.file = File::create(file).ok();
+        inner.stderr = stderr;
         let logs = self.clone();
         tracing_subscriber::fmt()
             .with_env_filter(
@@ -71,6 +75,9 @@ impl Write for Logs {
         let mut inner = self.0.lock().unwrap();
         if let Some(file) = inner.file.as_mut() {
             let _ = file.write_all(buf);
+        }
+        if inner.stderr {
+            let _ = io::stderr().write_all(buf);
         }
         inner.partial.extend_from_slice(buf);
         while let Some(i) = inner.partial.iter().position(|&b| b == b'\n') {

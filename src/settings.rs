@@ -1,4 +1,6 @@
-//! Settings page in the default browser: edit config.toml. Served on 127.0.0.1 only, behind a random per-launch token.
+//! Settings page in the default browser: edit config.toml and watch the live logs.
+//! The desktop app serves it on 127.0.0.1 only; headless mcpserve mounts it on its own port with --ui.
+//! Either way it sits behind a token passed as ?t=...
 use anyhow::Result;
 use axum::extract::Query;
 use axum::{
@@ -9,23 +11,22 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
-use mcpserve::{Config, Hub};
 use serde::Deserialize;
 
+use crate::config::Config;
+use crate::hub::Hub;
 use crate::logs::Logs;
 
-/// Start the page server; returns the URL (with its token) to open.
 #[derive(Clone)]
 struct App {
     hub: Hub,
     logs: Logs,
 }
 
-pub async fn start(hub: Hub, logs: Logs) -> Result<String> {
-    let token = format!("t={}", uuid::Uuid::new_v4().simple());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let url = format!("http://{}/?{token}", listener.local_addr()?);
-    let app = Router::new()
+/// The settings and logs routes, each requiring "token" in the query string.
+pub fn router(hub: Hub, logs: Logs, token: String) -> Router {
+    let expected = format!("t={token}");
+    Router::new()
         .route("/", get(|| async { Html(include_str!("settings.html")) }))
         .route("/config", get(read).post(save))
         .route("/reload", post(reload))
@@ -40,7 +41,7 @@ pub async fn start(hub: Hub, logs: Logs) -> Result<String> {
                 let ok = req
                     .uri()
                     .query()
-                    .is_some_and(|q| q.split('&').any(|p| p == token));
+                    .is_some_and(|q| q.split('&').any(|p| p == expected));
                 async move {
                     if ok {
                         next.run(req).await
@@ -49,7 +50,15 @@ pub async fn start(hub: Hub, logs: Logs) -> Result<String> {
                     }
                 }
             },
-        ));
+        ))
+}
+
+/// Start the page server on a random loopback port; returns the URL (with its token) to open.
+pub async fn start(hub: Hub, logs: Logs) -> Result<String> {
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}/?t={token}", listener.local_addr()?);
+    let app = router(hub, logs, token);
     tokio::spawn(async move { axum::serve(listener, app).await });
     Ok(url)
 }
