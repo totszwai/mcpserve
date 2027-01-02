@@ -1,8 +1,17 @@
 //! The one MCP endpoint (/mcp) that aggregates every running child.
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
 use anyhow::Result;
 use axum::{
     extract::Request,
-    http::{StatusCode, header::AUTHORIZATION},
+    http::{
+        StatusCode,
+        header::{AUTHORIZATION, HOST, ORIGIN},
+    },
     middleware::Next,
     response::Response,
 };
@@ -165,11 +174,15 @@ pub async fn serve_with(
                 let ok = req
                     .headers()
                     .get(AUTHORIZATION)
-                    .is_some_and(|v| v.as_bytes() == expected.as_bytes());
+                    .is_some_and(|v| constant_time_eq(v.as_bytes(), expected.as_bytes()));
                 async move {
                     if ok {
                         next.run(req).await
                     } else {
+                        // Log and slow failures down; a delay, not a lockout, so one
+                        // misconfigured agent cannot lock every other agent out.
+                        tracing::warn!("rejected /mcp request with a missing or wrong token");
+                        tokio::time::sleep(Duration::from_millis(250)).await;
                         Response::builder()
                             .status(StatusCode::UNAUTHORIZED)
                             .body(Default::default())
@@ -179,38 +192,99 @@ pub async fn serve_with(
             },
         ));
     }
-    // The pages check their own ?t= token, so they join after the /mcp bearer check.
+    // The pages check their own ?t= admin token, so they join after the /mcp bearer check.
+    let ui_enabled = ui.is_some();
     if let Some(ui) = ui {
         router = router.merge(ui);
     }
-    if addr.ip().is_loopback() {
-        let extra = config.server.allowed_hosts;
+    {
+        let extra = config.server.allowed_hosts.clone();
+        let loopback = addr.ip().is_loopback();
+        // Warn once per unexpected Host on non-loopback binds (warn-first: clients
+        // connecting by LAN/tailnet IP keep working while the owner sees them).
+        let warned: Arc<Mutex<HashSet<String>>> = Arc::default();
         router = router.layer(axum::middleware::from_fn(
             move |req: Request, next: Next| {
                 let host = req
                     .headers()
-                    .get(axum::http::header::HOST)
+                    .get(HOST)
                     .and_then(|h| h.to_str().ok())
-                    .or_else(|| req.uri().authority().map(|a| a.as_str()));
-                let ok = host.is_some_and(|h| host_allowed(h, &extra));
+                    .or_else(|| req.uri().authority().map(|a| a.as_str()))
+                    .map(str::to_owned);
+                let origin = req
+                    .headers()
+                    .get(ORIGIN)
+                    .and_then(|o| o.to_str().ok())
+                    .map(str::to_owned);
+                let host_ok = host.as_deref().is_some_and(|h| host_allowed(h, &extra));
+                if !host_ok && !loopback {
+                    let name = host.as_deref().unwrap_or("<none>").to_owned();
+                    if warned.lock().unwrap().insert(name.clone()) {
+                        tracing::warn!(
+                            "request with Host {name:?} is not in allowed_hosts; \
+                             add it to [server] allowed_hosts if this client is yours"
+                        );
+                    }
+                }
+                // Browsers send Origin; MCP clients do not. A cross-origin browser
+                // request is never a legitimate agent call.
+                let origin_ok = match (&origin, &host) {
+                    (None, _) => true,
+                    (Some(origin), Some(host)) => origin_matches_host(origin, host),
+                    (Some(_), None) => false,
+                };
+                let forbidden = (loopback && !host_ok) || !origin_ok;
                 async move {
-                    if ok {
-                        next.run(req).await
-                    } else {
+                    if forbidden {
                         Response::builder()
                             .status(StatusCode::FORBIDDEN)
-                            .body("Forbidden: Host header is not allowed".into())
+                            .body("Forbidden: Host or Origin header is not allowed".into())
                             .unwrap()
+                    } else {
+                        next.run(req).await
                     }
                 }
             },
         ));
+    }
+    if !addr.ip().is_loopback() {
+        tracing::warn!(
+            "EXPOSED: serving {} tools on plain HTTP at {addr} (token auth, settings UI {}); \
+             keep this on a private network such as Tailscale, never port-forward it",
+            hub.tools().await.len(),
+            if ui_enabled { "on" } else { "off" }
+        );
     }
     tracing::info!("serving MCP on http://{}/mcp", listener.local_addr()?);
     axum::serve(listener, router)
         .with_graceful_shutdown(async move { ct.cancelled_owned().await })
         .await?;
     Ok(())
+}
+
+/// Compare without leaking how much of the expected value matched.
+pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    let mut diff = a.len() ^ b.len();
+    for i in 0..a.len().max(b.len()) {
+        diff |= usize::from(a.get(i).copied().unwrap_or(0) ^ b.get(i).copied().unwrap_or(0));
+    }
+    diff == 0
+}
+
+/// A browser Origin is only acceptable when it is this server's own origin
+/// (the Settings page fetching itself); anything else is cross-origin.
+fn origin_matches_host(origin: &str, host: &str) -> bool {
+    let Some(authority) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = authority.split('/').next().unwrap_or("");
+    match (host_name(authority), host_name(host)) {
+        (Some(origin_name), Some(host_name)) => origin_name == host_name,
+        _ => false,
+    }
 }
 
 /// DNS-rebinding guard for loopback binds: loopback hosts, *.ts.net, and the configured extras.
@@ -239,7 +313,24 @@ fn host_name(authority: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::host_allowed;
+    use super::{constant_time_eq, host_allowed, origin_matches_host};
+
+    #[test]
+    fn token_and_origin_matching() {
+        assert!(constant_time_eq(b"Bearer abc", b"Bearer abc"));
+        assert!(!constant_time_eq(b"Bearer abc", b"Bearer abd"));
+        assert!(!constant_time_eq(b"Bearer abc", b"Bearer abcd"));
+        assert!(origin_matches_host(
+            "http://127.0.0.1:39017",
+            "127.0.0.1:39017"
+        ));
+        assert!(origin_matches_host(
+            "https://nas.example.ts.net",
+            "nas.example.ts.net"
+        ));
+        assert!(!origin_matches_host("https://evil.com", "127.0.0.1:39017"));
+        assert!(!origin_matches_host("null", "127.0.0.1:39017"));
+    }
 
     #[test]
     fn host_matching() {

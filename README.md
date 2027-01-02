@@ -63,7 +63,8 @@ The default config is `%APPDATA%\mcpserve\config.toml` on Windows, `~/.config/mc
 ```toml
 [server]
 bind = "127.0.0.1:39017"      # default
-# token = "long-random-secret"  # required if bind is not a loopback address
+# token = "..."        # at least 32 random characters; required if bind is not a loopback address
+# admin_token = "..."  # at least 32 random characters, different from token; Settings/Logs pages only
 # allowed_hosts = ["my-pc.lan"]  # extra Host names accepted (loopback and *.ts.net always are)
 
 # Songs with YuE2: https://github.com/totszwai/mcp-music-synth
@@ -133,7 +134,7 @@ mcpserve::serve(hub, listener, cancellation_token).await?;
 http://127.0.0.1:39017/?t=<token>
 ```
 
-The pages need `?t=<token>` on every request. The token is `[server] token` when one is set; otherwise (loopback binds only) it is random for each run and printed in the log as `settings: http://...`. `/mcp` still needs its `Authorization: Bearer <token>` header, and the page token does not grant access to `/mcp`. On a loopback bind the same `Host` check applies to the pages. Anyone with the page token can edit `config.toml`, so treat the URL like a password. With `--ui`, logs also go to `mcpserve.log` next to `config.toml`.
+The pages need `?t=<admin_token>` on every request. That is `[server] admin_token` when one is set; otherwise it is random for each run and printed in the log as `settings: http://...`. It is deliberately never the MCP `token`: holding the credential agents use must not grant config editing, and the page token does not grant access to `/mcp` (which still needs its `Authorization: Bearer <token>` header). Anyone with the page token can edit `config.toml`, so treat the URL like a password. With `--ui`, logs also go to `mcpserve.log` next to `config.toml`.
 
 ## Docker
 
@@ -141,12 +142,12 @@ The `Dockerfile` builds the headless `mcpserve` binary on Debian with `uv`/`uvx`
 
 ```bash
 docker compose up -d          # pulls ghcr.io/totszwai/mcpserve:latest; to build locally, uncomment `build: .` in docker-compose.yml and add --build
-docker compose logs mcpserve     # shows the settings URL on first start if no token was set
+docker compose logs mcpserve     # shows the settings URL (random admin token) on each start
 ```
 
-On the first start, if `/data/config.toml` does not exist, the entrypoint writes one with `bind = "0.0.0.0:39017"` and `token` set to `MCPSERVE_TOKEN`, or to a random token if that variable is empty. `MCPSERVE_TOKEN` may only use letters, digits, `.`, `_`, `~` and `-`. An existing `config.toml` is never changed. Then open `http://<host>:39017/?t=<token>` for Settings, and point MCP clients at `http://<host>:39017/mcp` with `Authorization: Bearer <token>`.
+On the first start, if `/data/config.toml` does not exist, the entrypoint writes one with `bind = "0.0.0.0:39017"` and `token` set to `MCPSERVE_TOKEN`, or to a random token if that variable is empty; `MCPSERVE_ADMIN_TOKEN`, when set, becomes `[server] admin_token`. Both variables must be at least 32 characters and may only use letters, digits, `.`, `_`, `~` and `-`. An existing `config.toml` is never changed. Point MCP clients at `http://<host>:39017/mcp` with `Authorization: Bearer <token>`, and open the settings URL from the log (or `http://<host>:39017/?t=<admin_token>`).
 
-The mounted `/data` directory must be writable by uid 10001. Inside a container, `bind` must not be a loopback address, or published ports and other containers cannot reach it; a non-loopback bind requires a token. Publish the port only on a trusted network, or reach it through a private reverse proxy such as Tailscale Serve.
+The mounted `/data` directory must be writable by uid 10001. Inside a container, `bind` must not be a loopback address, or published ports and other containers cannot reach it; a non-loopback bind requires a token. The compose file publishes the port on `127.0.0.1` only by default, so reach it through a private reverse proxy such as Tailscale Serve on the host, or deliberately widen the published port to your LAN/tailnet. Never port-forward it to the internet.
 
 ## Desktop app (tray + bubble)
 
@@ -170,9 +171,10 @@ Download `setup.exe` from [Releases](https://github.com/totszwai/mcpserve/releas
 ## Security
 
 - **Anyone who can reach the endpoint can run every tool**, and editing `config.toml` means running any program as you. Treat both like a shell.
-- It binds to `127.0.0.1` by default, and loopback requests whose `Host` header is not `localhost`, `127.0.0.1`, `::1`, a `*.ts.net` name (e.g. `my-pc.example.ts.net`, as sent by Tailscale Serve) or listed in `[server] allowed_hosts` are rejected with 403 (blocks DNS rebinding from web pages).
-- To expose it (LAN, Tailscale), set `bind` to that address and a long random `token`; mcpserve refuses to start a non-loopback bind without one. Traffic is plain HTTP, so prefer a private network like Tailscale over the open internet.
-- Keep the config file private: it holds the token and any secrets in `env`/`headers`.
+- It binds to `127.0.0.1` by default, and loopback requests whose `Host` header is not `localhost`, `127.0.0.1`, `::1`, a `*.ts.net` name (e.g. `my-pc.example.ts.net`, as sent by Tailscale Serve) or listed in `[server] allowed_hosts` are rejected with 403 (blocks DNS rebinding from web pages). On non-loopback binds an unexpected `Host` is logged as a warning (add yours to `allowed_hosts`), and cross-origin browser requests (`Origin` header) are always rejected.
+- To expose it (LAN, Tailscale), set `bind` to that address and a random `token` of at least 32 characters; mcpserve refuses to start a non-loopback bind without one, rejects short or example-placeholder tokens, and logs an `EXPOSED` warning on every such start. Failed token attempts are logged and slowed down. Traffic is plain HTTP, so prefer a private network like Tailscale over the open internet, and never port-forward it.
+- The Settings/Logs pages use a separate `admin_token` (random per run when unset), never the MCP `token`, so an agent credential cannot edit `config.toml`.
+- Keep the config file private: it holds the tokens and any secrets in `env`/`headers`.
 
 ## Limits
 
