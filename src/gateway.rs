@@ -160,6 +160,7 @@ pub async fn serve_with(
 ) -> Result<()> {
     let config = hub.config().await;
     let addr = config.bind_addr()?; // re-checks the token rule
+    let tool_count = hub.tools().await.len();
     // rmcp's Host check only does exact matches, so it is off and ours (below) replaces it.
     let http = StreamableHttpServerConfig::default()
         .with_cancellation_token(ct.child_token())
@@ -251,7 +252,7 @@ pub async fn serve_with(
         tracing::warn!(
             "EXPOSED: serving {} tools on plain HTTP at {addr} (token auth, settings UI {}); \
              keep this on a private network such as Tailscale, never port-forward it",
-            hub.tools().await.len(),
+            tool_count,
             if ui_enabled { "on" } else { "off" }
         );
     }
