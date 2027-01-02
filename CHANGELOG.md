@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/totszwai/mcpserve/compare/v0.3.0...v0.4.0) (2027-01-02)
+
+
+### Features
+
+* **security:** harden token, settings and exposure defaults ([#17](https://github.com/totszwai/mcpserve/issues/17)) ([e261ecb](https://github.com/totszwai/mcpserve/commit/e261ecb007aae10890a322a2aeec89fa961d7fd4))
+
 ## [0.3.0](https://github.com/totszwai/mcpserve/compare/v0.2.0...v0.3.0) (2026-12-27)
 
 
