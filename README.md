@@ -8,6 +8,45 @@ http://127.0.0.1:39017/mcp
 
 Tools and prompts are renamed `<name>__<tool>` (for example `music__generate_song`) and routed back to the server they came from. Agents discover them the standard way: `initialize`, then `tools/list` / `prompts/list`. When a server is turned on or off, connected clients get `notifications/tools/list_changed`. Log messages (`notifications/message`) a server sends on its own, such as "job finished", are forwarded to session-based clients with the logger name prefixed by the server's name.
 
+## Example: a home setup
+
+Run mcpserve wherever the tools should live, and give your agents one endpoint per machine. A common split is a personal PC for anything that should use its CPU/GPU, plus an always-on home server (for example TrueNAS, running mcpserve as a Docker app) for shared, stateful plugins:
+
+```mermaid
+flowchart LR
+    agent["Your agent / MCP client<br/>(anywhere)"]
+
+    subgraph home["Your home"]
+        subgraph pc["Personal PC — desktop app (tray + bubble)<br/>local plugins share the PC's CPU/GPU"]
+            pcserve["mcpserve<br/>127.0.0.1:39017/mcp"]
+            pctailscale["mcp-tailscale-mon"]
+            pcserve -->|stdio| pctailscale
+        end
+
+        subgraph nas["TrueNAS / home server — Docker app, always on"]
+            nasserve["mcpserve<br/>0.0.0.0:39017/mcp + token"]
+            bridge["mcp-agent-bridge<br/>(task queue)"]
+            device["mcp-device-bridge<br/>(optional, paired devices)"]
+            nastailscale["mcp-tailscale-mon"]
+            nasserve -->|stdio| bridge
+            nasserve -->|stdio| device
+            nasserve -->|stdio| nastailscale
+        end
+
+        paired["Paired device<br/>(e.g. an Android tablet)"]
+    end
+
+    tailscale["Tailscale<br/>(private network)"]
+
+    agent -->|"private HTTPS via Tailscale Serve"| nasserve
+    agent -->|"private, via Tailscale"| pcserve
+    paired -->|"polls directly with its scoped<br/>device token (not via mcpserve)"| device
+    pctailscale -.->|"status / start / serve"| tailscale
+    nastailscale -.->|"status / start / serve"| tailscale
+```
+
+Both installs use the same `config.toml` format; each plugin is just another `[[mcp]]` entry, so adding one never changes how agents connect. Keep stateful plugins such as `mcp-agent-bridge` and `mcp-device-bridge` on one machine only, so there is a single task queue and a single device registry. A paired device polls `mcp-device-bridge` directly rather than through mcpserve, because mcpserve's stdio children are trusted as admin and cannot see the device's scoped token. Reach both endpoints over a private network such as Tailscale — do not port-forward mcpserve to the internet (see [Security](#security)).
+
 ## Run
 
 ```bash
