@@ -4,9 +4,16 @@ services:
     # build: .   # build locally instead of pulling the published image
     restart: unless-stopped
     ports:
-      - "39017:39017"
+      # Loopback only by default: reach it through Tailscale Serve on this host,
+      # or deliberately change to "39017:39017" to publish on your LAN/tailnet.
+      # Never port-forward this to the internet.
+      - "127.0.0.1:39017:39017"
     volumes:
       - ./data:/data
-    # Used only when /data/config.toml does not exist yet; otherwise set [server] token in the file.
+    # Used only when /data/config.toml does not exist yet; otherwise set
+    # [server] token / admin_token in the file. Leave empty to generate a
+    # random MCP token; the Settings page token is then random per run and
+    # printed in the log as "settings: http://...".
     environment:
-      MCPSERVE_TOKEN: "change-me-to-a-long-random-secret"
+      MCPSERVE_TOKEN: ""
+      MCPSERVE_ADMIN_TOKEN: ""

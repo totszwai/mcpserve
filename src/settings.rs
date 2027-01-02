@@ -38,10 +38,10 @@ pub fn router(hub: Hub, logs: Logs, token: String) -> Router {
         .with_state(App { hub, logs })
         .layer(axum::middleware::from_fn(
             move |req: Request, next: Next| {
-                let ok = req
-                    .uri()
-                    .query()
-                    .is_some_and(|q| q.split('&').any(|p| p == expected));
+                let ok = req.uri().query().is_some_and(|q| {
+                    q.split('&')
+                        .any(|p| crate::gateway::constant_time_eq(p.as_bytes(), expected.as_bytes()))
+                });
                 async move {
                     if ok {
                         next.run(req).await

@@ -13,7 +13,8 @@ pub const DEFAULT_BIND: &str = "127.0.0.1:39017";
 const TEMPLATE: &str = r#"# mcpserve config. See https://github.com/totszwai/mcpserve
 [server]
 bind = "127.0.0.1:39017"
-# token = "long-random-secret"   # required when bind is not a loopback address
+# token = "..."        # at least 32 random characters; required when bind is not a loopback address
+# admin_token = "..."  # at least 32 random characters, different from token; Settings/Logs pages only
 # allowed_hosts = ["my-pc.lan"]  # extra Host names accepted (loopback and *.ts.net always are)
 
 # [[mcp]]
@@ -39,6 +40,9 @@ pub struct ServerConfig {
     #[serde(default = "default_bind")]
     pub bind: String,
     pub token: Option<String>,
+    /// Settings/Logs page token. Kept separate from `token` so an MCP client
+    /// credential can never edit config.toml; random per run when unset.
+    pub admin_token: Option<String>,
     /// Extra Host header names accepted on a loopback bind (loopback and *.ts.net always are).
     #[serde(default)]
     pub allowed_hosts: Vec<String>,
@@ -49,6 +53,7 @@ impl Default for ServerConfig {
         Self {
             bind: default_bind(),
             token: None,
+            admin_token: None,
             allowed_hosts: Vec::new(),
         }
     }
@@ -86,6 +91,30 @@ pub fn valid_name(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A configured credential must be long and not a copied example value.
+/// 32 is the floor (not 64) so existing random 32-character tokens keep working.
+fn validate_token(name: &str, token: Option<&str>) -> Result<()> {
+    let Some(token) = token.filter(|t| !t.is_empty()) else {
+        return Ok(());
+    };
+    let lower = token.trim().to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "long-random-secret"
+            | "change-me-to-a-long-random-secret"
+            | "changeme"
+            | "change-me"
+            | "placeholder"
+            | "example-token"
+    ) {
+        bail!("[server] {name} is still the example placeholder: set a random value");
+    }
+    if token.chars().count() < 32 {
+        bail!("[server] {name} must be at least 32 random characters");
+    }
+    Ok(())
 }
 
 impl Config {
@@ -129,13 +158,20 @@ impl Config {
         Self::load(path)
     }
 
-    /// The bind address; refuses a non-loopback bind without a token.
+    /// The bind address; refuses a non-loopback bind without a strong token.
     pub fn bind_addr(&self) -> Result<SocketAddr> {
         let addr: SocketAddr = self
             .server
             .bind
             .parse()
             .with_context(|| format!("bad bind {:?}", self.server.bind))?;
+        validate_token("token", self.server.token.as_deref())?;
+        validate_token("admin_token", self.server.admin_token.as_deref())?;
+        if self.server.token.as_deref().is_some_and(|t| !t.is_empty())
+            && self.server.token == self.server.admin_token
+        {
+            bail!("[server] admin_token must differ from token");
+        }
         if !addr.ip().is_loopback() && self.server.token.as_deref().unwrap_or("").is_empty() {
             bail!("bind {addr} is reachable from other machines: set [server] token");
         }
@@ -176,7 +212,29 @@ mod tests {
         assert!(Config::parse("").is_ok());
         assert!(Config::parse(TEMPLATE).is_ok());
         assert!(Config::parse("[server]\nbind = \"0.0.0.0:1\"").is_err());
-        assert!(Config::parse("[server]\nbind = \"0.0.0.0:1\"\ntoken = \"x\"").is_ok());
+        assert!(Config::parse("[server]\nbind = \"0.0.0.0:1\"\ntoken = \"x\"").is_err());
+        // Exactly 32 random characters is enough; existing tokens keep working.
+        let token32 = "0123456789abcdef0123456789abcdef";
+        assert!(
+            Config::parse(&format!(
+                "[server]\nbind = \"0.0.0.0:1\"\ntoken = \"{token32}\""
+            ))
+            .is_ok()
+        );
+        assert!(
+            Config::parse(
+                "[server]\nbind = \"0.0.0.0:1\"\ntoken = \"change-me-to-a-long-random-secret\""
+            )
+            .is_err()
+        );
+        // The settings credential must be strong and separate from the MCP token.
+        assert!(
+            Config::parse(&format!(
+                "[server]\ntoken = \"{token32}\"\nadmin_token = \"{token32}\""
+            ))
+            .is_err()
+        );
+        assert!(Config::parse("[server]\nadmin_token = \"short\"").is_err());
         assert!(Config::parse("[[mcp]]\nname = \"a__b\"\ncommand = \"x\"").is_err());
         assert!(Config::parse("[[mcp]]\nname = \"a\"").is_err());
         let c =

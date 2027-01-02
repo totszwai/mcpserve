@@ -43,10 +43,11 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("binding {addr}"))?;
     let pages = ui.then(|| {
-        // The [server] token when set; otherwise a random one for this run (loopback binds only).
+        // The [server] admin_token when set; otherwise a random one for this run.
+        // Never the MCP token: holding it must not grant config editing.
         let token = config
             .server
-            .token
+            .admin_token
             .filter(|t| !t.is_empty())
             .unwrap_or_else(|| uuid::Uuid::new_v4().simple().to_string());
         tracing::info!("settings: http://{addr}/?t={token}");

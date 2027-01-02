@@ -2,6 +2,9 @@
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio_util::sync::CancellationToken;
 
+const MCP_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+const ADMIN_TOKEN: &str = "fedcba9876543210fedcba9876543210";
+
 /// Minimal HTTP/1.1 request; returns (status, body).
 async fn request(
     addr: std::net::SocketAddr,
@@ -32,7 +35,7 @@ async fn pages_need_their_token_and_mcp_keeps_its_bearer() {
     let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
-        "[server]\nbind = \"127.0.0.1:0\"\ntoken = \"s3cret\"\n",
+        &format!("[server]\nbind = \"127.0.0.1:0\"\ntoken = \"{MCP_TOKEN}\"\nadmin_token = \"{ADMIN_TOKEN}\"\n"),
     )
     .unwrap();
     let hub = mcpserve::Hub::start(path.clone()).await.unwrap();
@@ -42,7 +45,7 @@ async fn pages_need_their_token_and_mcp_keeps_its_bearer() {
     let pages = mcpserve::settings::router(
         hub.clone(),
         mcpserve::logs::Logs::default(),
-        "s3cret".into(),
+        ADMIN_TOKEN.into(),
     );
     tokio::spawn(mcpserve::serve_with(
         hub.clone(),
@@ -54,18 +57,25 @@ async fn pages_need_their_token_and_mcp_keeps_its_bearer() {
     // Pages: no token or a wrong one is refused; the right one serves settings and logs.
     assert_eq!(request(addr, "GET", "/", "", "").await.0, 403);
     assert_eq!(request(addr, "GET", "/?t=wrong", "", "").await.0, 403);
-    let (status, body) = request(addr, "GET", "/?t=s3cret", "", "").await;
+    // The MCP token must not open the pages.
+    assert_eq!(
+        request(addr, "GET", &format!("/?t={MCP_TOKEN}"), "", "")
+            .await
+            .0,
+        403
+    );
+    let (status, body) = request(addr, "GET", &format!("/?t={ADMIN_TOKEN}"), "", "").await;
     assert_eq!(status, 200);
     assert!(body.contains("mcpserve settings"));
     assert_eq!(
-        request(addr, "GET", "/logs.html?t=s3cret", "", "").await.0,
+        request(addr, "GET", &format!("/logs.html?t={ADMIN_TOKEN}"), "", "").await.0,
         200
     );
-    let (status, body) = request(addr, "GET", "/config?t=s3cret", "", "").await;
+    let (status, body) = request(addr, "GET", &format!("/config?t={ADMIN_TOKEN}"), "", "").await;
     assert_eq!(status, 200);
-    assert!(body.contains("s3cret"));
+    assert!(body.contains(MCP_TOKEN));
     assert_eq!(
-        request(addr, "GET", "/logs?t=s3cret&since=0", "", "")
+        request(addr, "GET", &format!("/logs?t={ADMIN_TOKEN}&since=0"), "", "")
             .await
             .0,
         200
@@ -73,25 +83,25 @@ async fn pages_need_their_token_and_mcp_keeps_its_bearer() {
 
     // The page token does not open /mcp, and the bearer token still does.
     assert_eq!(
-        request(addr, "POST", "/mcp?t=s3cret", "", "{}").await.0,
+        request(addr, "POST", &format!("/mcp?t={ADMIN_TOKEN}"), "", "{}").await.0,
         401
     );
-    let bearer = "Authorization: Bearer s3cret\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n";
+    let bearer = &format!("Authorization: Bearer {MCP_TOKEN}\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\n");
     let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}"#;
     assert_eq!(request(addr, "POST", "/mcp", bearer, init).await.0, 200);
 
     // Saving an invalid config is rejected and leaves the file alone; a valid one is written.
     let before = std::fs::read_to_string(&path).unwrap();
     assert_eq!(
-        request(addr, "POST", "/config?t=s3cret", "", "[server")
+        request(addr, "POST", &format!("/config?t={ADMIN_TOKEN}"), "", "[server")
             .await
             .0,
         400
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
-    let edited = "[server]\nbind = \"127.0.0.1:0\"\ntoken = \"s3cret\"\n# edited\n";
+    let edited = format!("[server]\nbind = \"127.0.0.1:0\"\ntoken = \"{MCP_TOKEN}\"\nadmin_token = \"{ADMIN_TOKEN}\"\n# edited\n");
     assert_eq!(
-        request(addr, "POST", "/config?t=s3cret", "", edited)
+        request(addr, "POST", &format!("/config?t={ADMIN_TOKEN}"), "", &edited)
             .await
             .0,
         200
