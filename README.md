@@ -10,7 +10,7 @@ Tools and prompts are renamed `<name>__<tool>` (for example `music__generate_son
 
 ## Example: a home setup
 
-Run mcpserve wherever the tools should live, and give your agents one endpoint per machine. A common split is a personal PC for anything that should use its CPU/GPU, plus an always-on home server (for example TrueNAS, running mcpserve as a Docker app) for shared, stateful plugins:
+Run mcpserve wherever the tools should live, and give your agents one endpoint per machine. A common split is a personal PC for anything that should use its CPU/GPU, plus an always-on home server / NAS (running mcpserve as a Docker app) for shared, stateful plugins:
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
             pcserve -->|stdio| pctailscale
         end
 
-        subgraph nas["TrueNAS / home server — Docker app, always on"]
+        subgraph nas["Home server / NAS — Docker app, always on"]
             nasserve["mcpserve<br/>0.0.0.0:39017/mcp + token"]
             bridge["mcp-agent-bridge<br/>(task queue)"]
             device["mcp-device-bridge<br/>(optional, paired devices)"]
@@ -33,7 +33,7 @@ flowchart LR
             nasserve -->|stdio| nastailscale
         end
 
-        paired["Paired device<br/>(e.g. an Android tablet)"]
+        paired["Paired device"]
     end
 
     tailscale["Tailscale<br/>(private network)"]
@@ -171,7 +171,7 @@ Download `setup.exe` from [Releases](https://github.com/totszwai/mcpserve/releas
 ## Security
 
 - **Anyone who can reach the endpoint can run every tool**, and editing `config.toml` means running any program as you. Treat both like a shell.
-- It binds to `127.0.0.1` by default, and loopback requests whose `Host` header is not `localhost`, `127.0.0.1`, `::1`, a `*.ts.net` name (e.g. `my-pc.example.ts.net`, as sent by Tailscale Serve) or listed in `[server] allowed_hosts` are rejected with 403 (blocks DNS rebinding from web pages). On non-loopback binds an unexpected `Host` is logged as a warning (add yours to `allowed_hosts`), and cross-origin browser requests (`Origin` header) are always rejected.
+- It binds to `127.0.0.1` by default, and loopback requests whose `Host` header is not `localhost`, `127.0.0.1`, `::1`, a `*.ts.net` name (e.g. `my-pc.example.ts.net`, as sent by Tailscale Serve) or listed in `[server] allowed_hosts` are rejected with 403 (blocks DNS rebinding from web pages). On non-loopback binds an unexpected `Host` is logged as a warning (add yours to `allowed_hosts`); a browser `Origin` is only accepted when it is mcpserve's own origin (port included) on an allowed host, so opening Settings by LAN IP needs that IP in `allowed_hosts`.
 - To expose it (LAN, Tailscale), set `bind` to that address and a random `token` of at least 32 characters; mcpserve refuses to start a non-loopback bind without one, rejects short or example-placeholder tokens, and logs an `EXPOSED` warning on every such start. Failed token attempts are logged and slowed down. Traffic is plain HTTP, so prefer a private network like Tailscale over the open internet, and never port-forward it.
 - The Settings/Logs pages use a separate `admin_token` (random per run when unset), never the MCP `token`, so an agent credential cannot edit `config.toml`.
 - Keep the config file private: it holds the tokens and any secrets in `env`/`headers`.

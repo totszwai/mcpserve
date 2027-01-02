@@ -1,7 +1,10 @@
 //! The one MCP endpoint (/mcp) that aggregates every running child.
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -169,8 +172,10 @@ pub async fn serve_with(
         StreamableHttpService::new(move || Ok(Gateway(hub.clone())), Default::default(), http);
     let mut router = axum::Router::new().route_service("/mcp", service);
     if let Some(token) = config.server.token.clone().filter(|t| !t.is_empty()) {
+        let failures = Arc::new(AtomicU64::new(0));
         router = router.layer(axum::middleware::from_fn(
             move |req: Request, next: Next| {
+                let failures = failures.clone();
                 let expected = format!("Bearer {token}");
                 let ok = req
                     .headers()
@@ -180,9 +185,15 @@ pub async fn serve_with(
                     if ok {
                         next.run(req).await
                     } else {
-                        // Log and slow failures down; a delay, not a lockout, so one
-                        // misconfigured agent cannot lock every other agent out.
-                        tracing::warn!("rejected /mcp request with a missing or wrong token");
+                        // Log (rate-limited) and slow failures down; a delay, not a
+                        // lockout, so one misconfigured agent cannot lock others out.
+                        let count = failures.fetch_add(1, Ordering::Relaxed) + 1;
+                        if count == 1 || count.is_multiple_of(100) {
+                            tracing::warn!(
+                                "rejected /mcp request with a missing or wrong token \
+                                 ({count} failed attempts so far)"
+                            );
+                        }
                         tokio::time::sleep(Duration::from_millis(250)).await;
                         Response::builder()
                             .status(StatusCode::UNAUTHORIZED)
@@ -220,7 +231,9 @@ pub async fn serve_with(
                 let host_ok = host.as_deref().is_some_and(|h| host_allowed(h, &extra));
                 if !host_ok && !loopback {
                     let name = host.as_deref().unwrap_or("<none>").to_owned();
-                    if warned.lock().unwrap().insert(name.clone()) {
+                    let mut warned = warned.lock().unwrap();
+                    // Cap the set: random Host values must not grow memory forever.
+                    if warned.len() < 64 && warned.insert(name.clone()) {
                         tracing::warn!(
                             "request with Host {name:?} is not in allowed_hosts; \
                              add it to [server] allowed_hosts if this client is yours"
@@ -231,7 +244,11 @@ pub async fn serve_with(
                 // request is never a legitimate agent call.
                 let origin_ok = match (&origin, &host) {
                     (None, _) => true,
-                    (Some(origin), Some(host)) => origin_matches_host(origin, host),
+                    (Some(origin), Some(host)) => {
+                        origin_matches_host(origin, host)
+                            && origin_authority(origin)
+                                .is_some_and(|a| host_allowed(a, &extra))
+                    }
                     (Some(_), None) => false,
                 };
                 let forbidden = (loopback && !host_ok) || !origin_ok;
@@ -272,18 +289,40 @@ pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// A browser Origin is only acceptable when it is this server's own origin
-/// (the Settings page fetching itself); anything else is cross-origin.
-fn origin_matches_host(origin: &str, host: &str) -> bool {
-    let Some(authority) = origin
+/// Authority part of an Origin header ("http://host:port" -> "host:port").
+fn origin_authority(origin: &str) -> Option<&str> {
+    let authority = origin
         .strip_prefix("http://")
-        .or_else(|| origin.strip_prefix("https://"))
-    else {
+        .or_else(|| origin.strip_prefix("https://"))?;
+    let authority = authority.split('/').next().unwrap_or("");
+    (!authority.is_empty()).then_some(authority)
+}
+
+/// Explicit port in an authority, if any.
+fn authority_port(authority: &str) -> Option<u16> {
+    let rest = if let Some(rest) = authority.strip_prefix('[') {
+        rest.split_once(']')?.1.strip_prefix(':')?
+    } else {
+        authority.rsplit_once(':')?.1
+    };
+    rest.parse().ok()
+}
+
+/// A browser Origin is only acceptable when it is this server's own origin
+/// (the Settings page fetching itself), port included; anything else is
+/// cross-origin. The caller also requires the origin host to be allowed, so
+/// a DNS-rebound name cannot pass by matching its own Host header.
+fn origin_matches_host(origin: &str, host: &str) -> bool {
+    let Some(authority) = origin_authority(origin) else {
         return false;
     };
-    let authority = authority.split('/').next().unwrap_or("");
+    let default_port = if origin.starts_with("https://") { 443 } else { 80 };
     match (host_name(authority), host_name(host)) {
-        (Some(origin_name), Some(host_name)) => origin_name == host_name,
+        (Some(origin_name), Some(host_name)) => {
+            origin_name == host_name
+                && authority_port(authority).unwrap_or(default_port)
+                    == authority_port(host).unwrap_or(default_port)
+        }
         _ => false,
     }
 }
@@ -330,6 +369,11 @@ mod tests {
             "nas.example.ts.net"
         ));
         assert!(!origin_matches_host("https://evil.com", "127.0.0.1:39017"));
+        // Same host, different port is a different origin.
+        assert!(!origin_matches_host(
+            "http://127.0.0.1:8080",
+            "127.0.0.1:39017"
+        ));
         assert!(!origin_matches_host("null", "127.0.0.1:39017"));
     }
 
